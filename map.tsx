@@ -1,6 +1,6 @@
-import type { Candidate } from "./relocation";
+import type { Candidate } from "./relocation.ts";
 import React, { useEffect, useRef } from "react";
-import { Streets } from "./streets";
+import { Streets } from "./streets.ts";
 import L from "leaflet";
 import "leaflet/dist/leaflet.css";
 import { categories, type Site, type analyze } from "./model.ts";

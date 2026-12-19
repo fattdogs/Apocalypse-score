@@ -1,10 +1,10 @@
 import React, { useEffect, useState } from "react";
 import { ArrowLeftRight, ChevronDown, Flag, Radar } from "lucide-react";
-import { categories, ranges, type Site, type Place } from "./model";
-import { type Ranking } from "./relocation";
-import { useCoverage } from "./coverage";
-import { MapView } from "./map";
-import { analyze } from "./model";
+import { categories, ranges, type Site, type Place } from "./model.ts";
+import { type Ranking } from "./relocation.ts";
+import { useCoverage } from "./coverage.ts";
+import { MapView } from "./map.tsx";
+import { analyze } from "./model.ts";
 
 type Props = {
   s: Site;

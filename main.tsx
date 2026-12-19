@@ -1,5 +1,5 @@
-import { Nearby } from "./nearby";
-import { getLocation, searchAddress, shareName } from "./location";
+import { Nearby } from "./nearby.tsx";
+import { getLocation, searchAddress, shareName } from "./location.ts";
 import React, { useState, useMemo, useEffect } from "react";
 import { createRoot } from "react-dom/client";
 import {
@@ -16,8 +16,8 @@ import {
   Flag,
   ChevronRight,
 } from "lucide-react";
-import { useCoverage } from "./coverage";
-import { MapView, icons } from "./map";
+import { useCoverage } from "./coverage.ts";
+import { MapView, icons } from "./map.tsx";
 import {
   analyze,
   sites,
