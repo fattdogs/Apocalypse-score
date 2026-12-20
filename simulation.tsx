@@ -12,6 +12,7 @@ import {
   RotateCcw,
   Footprints,
   ChevronRight,
+  ChevronDown,
   Backpack,
   Moon,
   ShieldPlus,
@@ -156,6 +157,67 @@ function destinations(origin: Site, world: Site[], range: number) {
     lon: origin.lon + miles * Math.sin(i * Math.PI / 4) / (69 * Math.cos(origin.lat * Math.PI / 180)),
   })).filter(t => Math.abs(t.lat) < 80 && Math.abs(t.lon) < 180);
   return [...bearings, ...cities];
+}
+
+function AreaPicker({
+  targets,
+  target,
+  onPick,
+}: {
+  targets: Site[];
+  target?: Site;
+  onPick: (key: string) => void;
+}) {
+  const dialog = useRef<HTMLDialogElement>(null);
+  const cities = targets.filter(t => t.city);
+  const directions = targets.filter(t => !t.city);
+
+  function option(t: Site) {
+    const key = t.lat + "/" + t.lon;
+    return (
+      <button
+        type="button"
+        key={key}
+        aria-current={target === t ? "true" : undefined}
+        onClick={() => {
+          dialog.current?.close();
+          onPick(key);
+        }}
+      >
+        {t.name}
+      </button>
+    );
+  }
+
+  return (
+    <div className="dzarea">
+      <span id="area-label">Explore another area</span>
+      <button
+        className="areaTrigger"
+        type="button"
+        aria-haspopup="dialog"
+        aria-labelledby="area-label area-value"
+        onClick={() => dialog.current?.showModal()}
+      >
+        <span id="area-value">{target?.name ?? "Choose a city or direction"}</span>
+        <ChevronDown size={18} />
+      </button>
+      <dialog ref={dialog} className="areaPicker" aria-labelledby="area-title">
+        <div className="areaTop">
+          <h2 id="area-title">Explore another area</h2>
+          <button type="button" onClick={() => dialog.current?.close()}>Cancel</button>
+        </div>
+        <div className="areaList">
+          <h3>Directions</h3>
+          <div className="bearings">{directions.map(option)}</div>
+          {cities.length > 0 && <>
+            <h3>Nearby cities</h3>
+            {cities.map(option)}
+          </>}
+        </div>
+      </dialog>
+    </div>
+  );
 }
 
 export function Simulation({
@@ -526,15 +588,14 @@ export function Simulation({
                       </button>)}
                   </div>
                   {vehicle !== "local" && <>
-                    <label className="dzto">Explore another area
-                      <select value={region} onChange={e => {
-                        aim(e.target.value);
+                    <AreaPicker
+                      targets={targets}
+                      target={target}
+                      onPick={key => {
+                        aim(key);
                         selectPin(g.at);
-                      }}>
-                        <option value="">Choose a city or direction</option>
-                        {targets.map(t => <option key={t.lat + "/" + t.lon} value={t.lat + "/" + t.lon}>{t.name}</option>)}
-                      </select>
-                    </label>
+                      }}
+                    />
                     {target && !stops.length && <div role="status">
                       {placeMessage(area.status) || (area.status || !data.length ?
                         "Searching for stops…" : "No new stops in reach. Try another direction.")}
