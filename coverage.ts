@@ -1,12 +1,9 @@
-import { PMTiles } from "pmtiles";
+import { loadTile, PlaceFailure } from "./placeSource.ts";
 import { VectorTile } from "@mapbox/vector-tile";
 import { PbfReader } from "pbf";
 import { pointToTile } from "@mapbox/tilebelt";
 import { type Place, type Site } from "./model.ts";
 import { useEffect, useState } from "react";
-const archive = new PMTiles(
-  "https://tiles.overturemaps.org/2026-12-16.0/places.pmtiles",
-);
 const categories = [
   "grocery_store convenience_store supermarket farmers_market",
   "pharmacy hospital urgent_care_clinic emergency_or_urgent_care_facility",
@@ -17,12 +14,12 @@ const categories = [
 ].map((s) => s.split(" "));
 const cache = new Map<string, Promise<Place[]>>();
 async function read(x: number, y: number) {
-  const tile = await archive.getZxy(14, x, y, AbortSignal.timeout(18000));
+  const tile = await loadTile(x, y);
   if (!tile) return [];
   const layer = new VectorTile(new PbfReader(new Uint8Array(tile.data))).layers
     .place;
   const result = new Map<string, Place>();
-  if (!layer) return [];
+  if (!layer) throw new PlaceFailure("format");
   for (let i = 0; i < layer.length; i++) {
     const f = layer.feature(i),
       p = f.properties;
@@ -100,21 +97,34 @@ export function useCoverage(
     }
     const rows: Place[] = reuse ? local.slice() : [],
       total = queue.length;
-    let done = 0;
+    let done = 0,
+      failure = "";
     async function worker() {
       while (queue.length && !stopped) {
-        const batch = await cached(...queue.shift()!);
+        let batch: Place[] = [];
+        try {
+          batch = await cached(...queue.shift()!);
+        } catch (e) {
+          failure = e instanceof PlaceFailure ? e.message : "format";
+          // Finish other in-flight requests. Avoid hundreds of retries during an outage.
+          queue.length = 0;
+        }
         if (stopped) return;
         rows.push(...batch);
-        set({ key, rows: empty, status: ++done + " / " + total });
+        set({
+          key,
+          rows: reuse ? local : empty,
+          status: ++done + " / " + total,
+        });
       }
     }
     Promise.all(Array.from({ length: 5 }, worker))
       .then(() => {
-        if (!stopped) set({ key, rows, status: rows.length ? "" : "empty" });
+        if (!stopped)
+          set({ key, rows, status: failure || (rows.length ? "" : "empty") });
       })
       .catch(() => {
-        if (!stopped) set({ key, rows: empty, status: "error" });
+        if (!stopped) set({ key, rows, status: "format" });
         stopped = true;
       });
     return () => {
@@ -134,13 +144,15 @@ export function insideLocal(s: Site, r: number) {
   const inside = (w: number, south: number, e: number, n: number) =>
     s.lon - dx > w && s.lon + dx < e && s.lat - dy > south && s.lat + dy < n;
   return (
+    inside(-119.0, 34.08, -118.71, 34.31) ||
     inside(-81.11, 35.155, -80.76, 35.36) ||
-    inside(-122.52, 37.7, -122.36, 37.815)
+    inside(-122.53, 37.69, -122.32, 37.88)
   );
 }
 function inSnapshot(x: number, y: number) {
   return (
-    (x >= 2615 && x <= 2623 && y >= 6330 && y <= 6337) ||
+    (x >= 2776 && x <= 2789 && y >= 6527 && y <= 6540) ||
+    (x >= 2615 && x <= 2625 && y >= 6326 && y <= 6337) ||
     (x >= 4500 && x <= 4516 && y >= 6469 && y <= 6481)
   );
 }

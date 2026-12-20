@@ -1,0 +1,454 @@
+.resumeRun {
+  color: var(--lime);
+  font-size: 17px;
+  min-height: 44px;
+}
+.heading {
+  flex-wrap: wrap;
+}
+.heading .title {
+  overflow-wrap: anywhere;
+  min-width: 0;
+}
+.dz {
+  flex: 1;
+  width: min(1180px, 96%);
+  margin: 0 auto;
+  padding: 6px 0 30px;
+  font-size: 15px;
+  --gold: #ffc35b;
+}
+.dznav,
+.dzmast,
+.dzstats > div,
+.dzlegend,
+.dzforecast,
+.dzmast small,
+.dzmove b,
+.dzswitch,
+.dzend,
+.dzactions button,
+.dzhelp {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+}
+.dznav {
+  gap: 24px;
+}
+.dznav button,
+.dzhelp button {
+  font-size: 16px;
+  min-height: 42px;
+  gap: 6px;
+}
+.dznav button:first-child {
+  margin-right: auto;
+}
+.dzhelp,
+.dzend,
+.dzlog {
+  padding: 14px 18px;
+  background: #171f18;
+  border: 1px solid var(--rule);
+  flex-wrap: wrap;
+}
+.dzmast,
+.dzforecast {
+  justify-content: space-between;
+}
+.dzmast {
+  padding: 20px;
+  background:
+    linear-gradient(90deg, #101913 16%, #10191355 60%, #101913 100%),
+    url(/hero.png) 70% 45% / cover;
+}
+.dzmast small,
+.dzstats svg,
+.dzlegend span:first-child,
+.dzmove b {
+  color: var(--lime);
+}
+.dzmast h1 {
+  margin: 6px 0 0;
+  font-size: clamp(32px, 4vw, 52px);
+  text-shadow: 0 2px 5px #000;
+}
+.dzclock {
+  text-align: center;
+  font:
+    13px "IBM Plex Mono",
+    monospace;
+  text-transform: uppercase;
+}
+.dzclock b {
+  display: block;
+  color: var(--lime);
+  font: 32px Anton;
+}
+.dzprogress,
+.dzstats,
+.dzlayout,
+.dzactions {
+  display: grid;
+  gap: 8px;
+}
+.dzprogress {
+  grid-template-columns: repeat(7, 1fr);
+  gap: 4px;
+}
+.dzprogress i {
+  height: 5px;
+  background: #364038;
+}
+.dzprogress .done {
+  background: var(--lime);
+}
+.dzprogress .now {
+  background: var(--gold);
+}
+.dzstats {
+  grid-template-columns: repeat(4, 1fr);
+  border-bottom: 1px solid var(--rule);
+}
+.dzstats > div {
+  justify-content: center;
+  padding: 10px 0;
+  font:
+    14px "IBM Plex Mono",
+    monospace;
+  text-transform: uppercase;
+}
+.dzstats b {
+  font: 24px Anton;
+}
+.dz .low,
+.dz .low svg {
+  color: #ff886e;
+}
+.dzbrief {
+  padding: 12px 0;
+  color: #ebe8d5;
+  min-height: 45px;
+}
+.dzlayout {
+  grid-template-columns: minmax(0, 1fr) minmax(350px, 36%);
+  gap: 14px;
+}
+.dzfield,
+.dzplan {
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  background: #121b16;
+  border: 1px solid var(--rule);
+}
+.dzmap {
+  min-height: 370px;
+  flex: 1;
+  z-index: 0;
+  background: #202c25;
+}
+.dzmap .dzpin {
+  display: grid;
+  place-items: center;
+  border-radius: 50%;
+  border: 2px solid var(--cream);
+  background: #19251c;
+  color: var(--cream);
+  font: 16px Anton;
+  box-shadow: 0 1px 8px #000;
+}
+.dzmap .base,
+.dzmap .dest {
+  background: var(--lime);
+  border-color: #182017;
+  color: #111;
+}
+.dzmap .dest {
+  background: var(--gold);
+}
+.dzmap .bare {
+  color: #ccc;
+  border-style: dashed;
+}
+.dzlegend {
+  padding: 9px 12px;
+  font:
+    12px "IBM Plex Mono",
+    monospace;
+  flex-wrap: wrap;
+}
+.dzlegend span:nth-child(2) {
+  color: var(--gold);
+  margin-right: auto;
+}
+.dzplan {
+  padding: 15px;
+  gap: 12px;
+}
+.dzswitch {
+  gap: 0;
+  border-bottom: 1px solid var(--rule);
+}
+.dzswitch button {
+  flex: 1;
+  border-bottom: 3px solid transparent;
+  font-size: 18px;
+}
+.dzswitch button,
+.dzcommit {
+  justify-content: center;
+  min-height: 45px;
+}
+.dz button:disabled {
+  opacity: 0.47;
+  cursor: default;
+}
+.dz button[aria-pressed="true"] {
+  color: var(--lime);
+  border-color: var(--lime);
+  background: #233021;
+}
+.dzplace,
+.dzto {
+  font-weight: bold;
+  overflow-wrap: anywhere;
+}
+.dzactions {
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+}
+.dzactions button {
+  padding: 10px;
+  border: 1px solid var(--rule);
+  border-radius: 4px;
+  font-size: 17px;
+  min-height: 72px;
+  text-align: left;
+}
+.dzactions small {
+  display: block;
+  letter-spacing: 0;
+  text-transform: none;
+  font: 13px/1.25 Arial;
+  color: #cbcfc4;
+  margin-top: 5px;
+}
+.dzforecast {
+  margin-top: auto;
+  padding-top: 12px;
+  border-top: 1px solid var(--rule);
+}
+.dzto {
+  display: block;
+}
+.dzto select {
+  appearance: none;
+  display: block;
+  width: 100%;
+  border: 1px solid var(--rule);
+  border-radius: 4px;
+  padding: 12px 32px 12px 10px;
+  font: 16px Arial;
+  text-transform: none;
+  background: #101711
+    url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='14' height='9'%3E%3Cpath d='M1 1l6 6 6-6' fill='none' stroke='%23cefa46' stroke-width='2'/%3E%3C/svg%3E")
+    no-repeat right 12px center;
+  margin-top: 7px;
+}
+.dzmove p {
+  margin: 8px 0;
+}
+.dzlog {
+  margin-top: 12px;
+}
+.dzlog summary {
+  cursor: pointer;
+  font:
+    14px "IBM Plex Mono",
+    monospace;
+  color: var(--lime);
+}
+.dzend {
+  padding: 30px;
+  justify-content: center;
+  text-align: center;
+}
+.dzend h2,
+.dzend p {
+  width: 100%;
+  text-align: center;
+  margin: 0 0 10px;
+}
+@media (max-width: 760px) {
+  .heading .playRun {
+    flex: auto;
+    justify-content: center;
+  }
+  .dz {
+    width: 94%;
+    font-size: 14px;
+  }
+  .dzmast {
+    padding: 10px;
+  }
+  .dzmast small {
+    font-size: 10px;
+    letter-spacing: 0.6px;
+    gap: 6px;
+  }
+  .dzmast h1 {
+    font-size: clamp(22px, 7.2vw, 34px);
+  }
+  .dzclock b {
+    font-size: 22px;
+  }
+  .dzclock {
+    font-size: 10px;
+    white-space: nowrap;
+  }
+  .dzstats > div {
+    display: grid;
+    grid-template-columns: auto auto;
+    gap: 1px 5px;
+    font-size: 10px;
+    justify-items: center;
+    padding: 6px 0;
+  }
+  .dzstats b {
+    grid-column: 1/-1;
+    font-size: 20px;
+  }
+  .dzstats svg {
+    width: 14px;
+  }
+  .dzbrief {
+    padding: 8px 0;
+    font-size: 13px;
+  }
+  .dzlayout {
+    grid-template-columns: 100%;
+    gap: 8px;
+  }
+  .dzmap {
+    min-height: clamp(160px, 24svh, 250px);
+  }
+  .dzmap .leaflet-control-attribution {
+    font-size: 9px;
+  }
+  .dzlegend {
+    font: 11px Arial;
+    padding: 6px;
+    gap: 5px;
+  }
+  .dzplan {
+    padding: 8px;
+    gap: 8px;
+  }
+  .dzactions button {
+    min-height: 58px;
+    font-size: 16px;
+    padding: 7px;
+    gap: 6px;
+  }
+  .dzforecast {
+    padding-top: 8px;
+  }
+  .dzcommit {
+    font-size: 17px;
+  }
+}
+@media (max-width: 400px) {
+  .heading .playRun {
+    width: 100%;
+  }
+  .heading .line {
+    flex: 1;
+    justify-content: center;
+  }
+}
+.dzrisk {
+  margin-top: auto;
+  color: var(--gold);
+  font-size: 14px;
+}
+.dzforecast {
+  margin-top: 0;
+}
+.dz {
+  font-size: 16px;
+}
+.dzlegend,
+.dzmast small,
+.dzstats > div {
+  font-size: 13px;
+}
+.dzbrief {
+  font-size: 15px;
+}
+@media (max-width: 760px) {
+  .dzlegend,
+  .dzmast small,
+  .dzstats > div {
+    font-size: 12px;
+  }
+  .dzmap {
+    min-height: clamp(170px, 23svh, 250px);
+  }
+}
+.dzmode {
+  background: #131c15;
+}
+.dzoffer,
+.dzscan {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  border: 1px solid #886d40;
+  background: #292416;
+  border-radius: 4px;
+  padding: 10px;
+  color: var(--gold);
+  font-size: 17px;
+  text-align: left;
+}
+.dzoffer span {
+  flex: 1;
+}
+.dzoffer b {
+  font-weight: 400;
+  border-bottom: 1px solid;
+}
+.dzoffer small,
+.dzscan span,
+.dzfind {
+  display: block;
+  font: 14px/1.3 Arial;
+  letter-spacing: normal;
+  text-transform: none;
+  color: var(--cream);
+}
+.dzoffer small {
+  margin-top: 4px;
+}
+.dzscan {
+  background: #18261c;
+  border-color: var(--rule);
+  justify-content: space-between;
+  padding: 0 10px;
+}
+.dzscan button {
+  font-size: 16px;
+  min-height: 44px;
+  flex-shrink: 0;
+  color: var(--lime);
+}
+.dzscan span {
+  text-align: right;
+}
+.dzfind {
+  color: var(--lime);
+}
+.dzmap .dzpin {
+  font-size: 14px;
+}

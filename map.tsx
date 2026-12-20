@@ -217,7 +217,7 @@ export function MapView({
       obs.disconnect();
       map.remove();
     };
-  }, [s, a.r, filter, mini, target, searchRadius]);
+  }, [s, a, filter, mini, target, searchRadius]);
   return (
     <div className="map" ref={el} aria-label={"Resource map of " + s.name} />
   );

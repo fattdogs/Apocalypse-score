@@ -1,8 +1,15 @@
 import { Nearby } from "./nearby.tsx";
-import { getLocation, searchAddress, shareName } from "./location.ts";
+import {
+  coordinateSearch,
+  samePin,
+  getLocation,
+  searchAddress,
+  shareName,
+} from "./location.ts";
 import React, { useState, useMemo, useEffect } from "react";
 import { createRoot } from "react-dom/client";
 import {
+  Play,
   MapPin,
   Shuffle,
   LocateFixed,
@@ -16,6 +23,7 @@ import {
   Flag,
   ChevronRight,
 } from "lucide-react";
+import { message as placeMessage } from "./placeSource.ts";
 import { useCoverage } from "./coverage.ts";
 import { MapView, icons } from "./map.tsx";
 import {
@@ -49,22 +57,60 @@ const noAddressMatch =
 const lookupUnavailable =
   "Address search is temporarily unavailable. Try again in a moment, or paste coordinates.";
 
+import { Simulation } from "./simulation.tsx";
+import { startRun, outcome, restoreScouting, type Run } from "./survival.ts";
+type Saved = { game: Run; initial: Run; origin: Site };
+const saveKey = "apocalypse-run-v1";
+function readRun(): Saved | null {
+  try {
+    const saved = JSON.parse(sessionStorage.getItem(saveKey) || "null");
+    if (
+      saved?.game?.camps?.[saved.game.at] &&
+      saved.initial?.camps?.length &&
+      saved.origin
+    )
+      return { ...saved, game: restoreScouting(saved.game) };
+  } catch {}
+  return null;
+}
 function App() {
+  const [saved, save] = useState<Saved | null>(readRun);
+  const [choosingRun, chooseRun] = useState(false);
+  const [round, nextRound] = useState(0);
+  useEffect(() => {
+    if (!saved) return;
+    try {
+      const origin = saved.origin.privateLocation
+        ? { ...saved.origin, name: "Saved pin", city: "Custom location" }
+        : saved.origin;
+      sessionStorage.setItem(saveKey, JSON.stringify({ ...saved, origin }));
+    } catch {}
+  }, [saved]);
+  const [attempt, reload] = useState(0);
   const [data, setData] = useState<Place[]>([]),
     [error, fail] = useState(false);
   useEffect(() => {
     Promise.all(
-      ["sf", "clt"].map((k) => fetch("./" + k + ".json").then((r) => r.json())),
+      ["sf", "clt", "toaks"].map((k) =>
+        fetch("./" + k + ".json").then((r) => r.json()),
+      ),
     )
       .then((d) => setData(d.flat()))
       .catch(() => fail(true));
-  }, []);
+  }, [attempt]);
+  const [manualCopy, setManualCopy] = useState("");
   const [view, show] = useState(
     params.has("b") ? "compare" : params.has("a") ? "report" : "home",
   );
   const [s, pick] = useState(sites[num("a", sites.length - 1)]),
     [b, pickB] = useState(
-      sites[params.has("b") ? num("b", sites.length - 1) : 7],
+      sites[
+        params.has("b") && num("b", sites.length - 1) !== sites.indexOf(s)
+          ? num("b", sites.length - 1)
+          : s === sites[7]
+            ? 0
+            : 7
+      ],
     );
   const [mode, setMode] = useState(num("m", 4)),
     [fast, setFast] = useState(!!num("f", 1)),
@@ -95,11 +141,15 @@ function App() {
           ),
         ),
       )
-      .catch(() => notify("City index unavailable. Try coordinates."));
+      .catch(() =>
+        notify(
+          "We couldn’t load city suggestions. Try a street address or coordinates.",
+        ),
+      );
   }, []);
   const first = useCoverage(s, ranges[mode], data, !home, retry);
   const second = useCoverage(b, ranges[mode], data, compare, retry);
-  const status = first.status || second.status;
+
   const a = useMemo(
     () => analyze(s, first.rows, mode, day, fast),
     [s, first.rows, mode, day, fast],
@@ -108,9 +158,21 @@ function App() {
     () => analyze(b, second.rows, mode, day, fast),
     [b, second.rows, mode, day, fast],
   );
+  const firstIssue =
+    first.status || (data.length && !a.nearby.length ? "empty" : "");
+  const status =
+    firstIssue ||
+    (compare
+      ? second.status || (data.length && !other.nearby.length ? "empty" : "")
+      : "");
+  const context = firstIssue ? s : b;
+  const partial = firstIssue ? a : other;
+  const issue = placeMessage(status);
   const [recent, remember] = useState<Site[]>([]);
   const choices = [...sites, ...recent];
+  const coordinate = useMemo(() => coordinateSearch(q), [q]);
   const options = useMemo(() => {
+    if (coordinate) return typeof coordinate === "string" ? [] : [coordinate];
     const query = q.trim().toLowerCase();
     const list = sites.filter((t) =>
       (t.name + " " + t.city)
@@ -118,16 +180,6 @@ function App() {
         .replaceAll(",", "")
         .includes(query.replaceAll(",", "")),
     );
-    const coords = query.match(/^(-?\d+(?:\.\d+)?)\s*,\s*(-?\d+(?:\.\d+)?)$/);
-    if (coords && Math.abs(+coords[1]) <= 80 && Math.abs(+coords[2]) < 180)
-      return [
-        {
-          name: "Map pin",
-          city: "Custom location",
-          lat: +coords[1],
-          lon: +coords[2],
-        },
-      ];
     if (query.length >= 2) {
       const term = query.replaceAll(",", "");
       const matches = world.filter((t) =>
@@ -146,14 +198,14 @@ function App() {
           continue;
         list.push({
           name: name || addr,
-          city: cities[lat > 36 ? 0 : 1],
+          city: lat < 35 ? "Thousand Oaks area, CA" : cities[lat > 36 ? 0 : 1],
           lat,
           lon,
         });
         if (list.length >= 10) break;
       }
     return list;
-  }, [q, data, world]);
+  }, [q, data, world, coordinate]);
   const [addresses, setAddresses] = useState<Site[]>([]);
   const [busy, setBusy] = useState("");
   const request = React.useRef<AbortController | null>(null);
@@ -167,10 +219,8 @@ function App() {
     notify("");
   }
   const term = q.trim();
-  const coordinateInput =
-    /^[-+]?\d+(?:\.\d*)?\s*,\s*[-+\d.]*$/.test(term) || /^-?\d+\./.test(term);
-  const remote = term.length >= 3 && !coordinateInput && home;
-  const numbered = /^\d/.test(term) && !coordinateInput;
+  const remote = term.length >= 3 && !coordinate && home;
+  const numbered = /^\d/.test(term) && !coordinate;
   const suggestions = numbered
     ? [...addresses, ...options]
     : [...options.slice(0, 4), ...addresses, ...options.slice(4)];
@@ -194,6 +244,11 @@ function App() {
       const found = await searchAddress(q.trim(), controller.signal);
       if (request.current !== controller) return;
       setHighlight(-1);
+      if (/^\d{5}$/.test(q.trim()))
+        found.sort(
+          (a, b) =>
+            Number(/\bUS$/i.test(b.city)) - Number(/\bUS$/i.test(a.city)),
+        );
       setAddresses(found);
       if (!found.length && !options.length) notify(noAddressMatch);
     } catch {
@@ -225,6 +280,8 @@ function App() {
       const entry = entries.current.get(event.state?.screen);
       if (!entry) return;
       cancelLookup();
+      chooseRun(false);
+      setManualCopy("");
       show(entry.view);
       pick(entry.s);
       pickB(entry.b);
@@ -252,11 +309,27 @@ function App() {
       filter,
     });
   }, [view, s, b, mode, fast, day, filter]);
+  function submitSearch() {
+    if (busy === "Locating…") return;
+    if (open && highlight >= 0 && suggestions[highlight])
+      return go(suggestions[highlight]);
+    if (
+      numbered &&
+      addresses.length === 1 &&
+      term.toLowerCase() === addresses[0].name.toLowerCase()
+    )
+      return go(addresses[0]);
+    if (numbered || !suggestions.length) {
+      toggle(true);
+      if (open && !addresses.length) void lookup();
+    } else go(suggestions[0]);
+  }
   function go(t: Site) {
     if (!sites.includes(t))
       remember((prev) => [t, ...prev.filter((x) => x !== t)].slice(0, 12));
     pick(t);
-    if (t === b) pickB(t === sites[0] ? sites[7] : sites[0]);
+    if (samePin(t, b))
+      pickB(!samePin(t, s) ? s : samePin(t, sites[0]) ? sites[7] : sites[0]);
     navigate("report");
   }
   async function locate() {
@@ -292,6 +365,7 @@ function App() {
   }
   function navigate(v: string) {
     cancelLookup();
+    chooseRun(false);
     show(v);
     toggle(false);
     select(-1);
@@ -338,7 +412,7 @@ function App() {
       copy(true);
       setTimeout(() => copy(false), 2200);
     } catch {
-      prompt("Copy your result", text + " " + link);
+      setManualCopy("Apocalypse Score — " + text + "\n" + link);
     }
   }
   const controls = (
@@ -372,9 +446,9 @@ function App() {
         <ChevronDown />
       </label>
       <label className="day">
-        Day {day}
+        Start day {day}
         <input
-          aria-label="Day of outbreak"
+          aria-label="Starting day of outbreak"
           type="range"
           min="1"
           max="30"
@@ -384,45 +458,77 @@ function App() {
       </label>
     </div>
   );
+  const sameRun =
+    saved &&
+    saved.origin.lat === s.lat &&
+    saved.origin.lon === s.lon &&
+    saved.game.mode === mode &&
+    saved.game.fast === fast &&
+    saved.game.day === day;
+  const active = saved && outcome(saved.game) === "playing";
+  function resume() {
+    if (!saved) return;
+    pick(
+      sites.find(
+        (t) => t.lat === saved.origin.lat && t.lon === saved.origin.lon,
+      ) ?? saved.origin,
+    );
+    setMode(saved.game.mode);
+    setFast(saved.game.fast);
+    setDay(saved.game.day);
+    navigate("game");
+  }
+  function play() {
+    if (sameRun && active) return resume();
+    if (active) return chooseRun(true);
+    startNew();
+  }
+  function startNew() {
+    const game = startRun(s, a, mode, day, fast);
+    save({ game, initial: game, origin: s });
+    navigate("game");
+  }
   const lowest = a.raw.indexOf(Math.min(...a.raw)),
     best = a.raw.indexOf(Math.max(...a.raw));
   return (
     <>
-      <header>
-        <button className="brand" onClick={() => navigate("home")}>
-          <svg
-            viewBox="0 0 60 60"
-            width="49"
-            fill="none"
-            stroke="currentColor"
-            strokeWidth="3"
-          >
-            <circle cx="30" cy="30" r="23" strokeDasharray="33 3" />
-            <path d="M30 0v12m0 36v12M0 30h12m36 0h12" />
-            <path
-              fill="currentColor"
-              stroke="none"
-              d="M10 40L34 11 22 31ZM15 49L29 26 47 9 32 32ZM26 49L38 29 50 19 37 39Z"
-            />
-          </svg>
-          Apocalypse Score
-        </button>
-        <nav>
-          <button
-            className={compare ? "" : "active"}
-            onClick={() => navigate("home")}
-          >
-            Analyze
+      {view !== "game" && (
+        <header>
+          <button className="brand" onClick={() => navigate("home")}>
+            <svg
+              viewBox="0 0 60 60"
+              width="49"
+              fill="none"
+              stroke="currentColor"
+              strokeWidth="3"
+            >
+              <circle cx="30" cy="30" r="23" strokeDasharray="33 3" />
+              <path d="M30 0v12m0 36v12M0 30h12m36 0h12" />
+              <path
+                fill="currentColor"
+                stroke="none"
+                d="M10 40L34 11 22 31ZM15 49L29 26 47 9 32 32ZM26 49L38 29 50 19 37 39Z"
+              />
+            </svg>
+            Apocalypse Score
           </button>
-          <button
-            className={compare ? "active" : ""}
-            onClick={() => navigate("compare")}
-          >
-            Compare
-          </button>
-          <button onClick={() => explain(true)}>How it works</button>
-        </nav>
-      </header>
+          <nav>
+            <button
+              className={compare ? "" : "active"}
+              onClick={() => navigate("home")}
+            >
+              Analyze
+            </button>
+            <button
+              className={compare ? "active" : ""}
+              onClick={() => navigate("compare")}
+            >
+              Compare
+            </button>
+            <button onClick={() => explain(true)}>How it works</button>
+          </nav>
+        </header>
+      )}
       {home ? (
         <main className="hero" onClick={() => toggle(false)}>
           <section>
@@ -439,18 +545,7 @@ function App() {
               onClick={(e) => e.stopPropagation()}
               onSubmit={(e) => {
                 e.preventDefault();
-                if (open && highlight >= 0 && suggestions[highlight])
-                  return go(suggestions[highlight]);
-                if (
-                  numbered &&
-                  addresses.length === 1 &&
-                  term.toLowerCase() === addresses[0].name.toLowerCase()
-                )
-                  return go(addresses[0]);
-                if (numbered || !suggestions.length) {
-                  toggle(true);
-                  if (open && !addresses.length) void lookup();
-                } else go(suggestions[0]);
+                submitSearch();
               }}
             >
               <MapPin />
@@ -473,6 +568,11 @@ function App() {
                   toggle(true);
                 }}
                 onKeyDown={(e) => {
+                  if (e.key === "Enter" && !e.nativeEvent.isComposing) {
+                    e.preventDefault();
+                    submitSearch();
+                    return;
+                  }
                   if (e.key === "Escape") {
                     toggle(false);
                     setHighlight(-1);
@@ -496,7 +596,12 @@ function App() {
                   }
                 }}
               />
-              <button className="lime" disabled={busy === "Locating…"}>
+              <button
+                type="button"
+                className="lime"
+                onClick={submitSearch}
+                disabled={busy === "Locating…"}
+              >
                 {numbered && highlight < 0 ? "Search" : "Analyze"}{" "}
                 <ArrowRight />
               </button>
@@ -519,9 +624,11 @@ function App() {
                     <p role="status">
                       {busy ||
                         msg ||
-                        (remote
-                          ? "Looking for addresses…"
-                          : "Type at least three characters to find addresses.")}
+                        (typeof coordinate === "string"
+                          ? coordinate
+                          : remote
+                            ? "Looking for addresses…"
+                            : "Type at least three characters to find addresses.")}
                     </p>
                   )}
                 </div>
@@ -540,6 +647,12 @@ function App() {
                 <Shuffle /> Surprise me
               </button>
             </div>
+            {active && (
+              <button className="resumeRun" onClick={resume}>
+                <Play size={17} />
+                Resume Dead Zone · Night {saved.game.night}
+              </button>
+            )}
             <small role="status">
               {open && searchMessage
                 ? null
@@ -561,10 +674,40 @@ function App() {
             San Francisco, CA
           </div>
         </main>
+      ) : view === "game" && saved ? (
+        <Simulation
+          key={round}
+          game={saved.game}
+          data={data}
+          update={(game) => save({ ...saved, game })}
+          exit={() => {
+            pick(sameRun ? s : saved.origin);
+            setMode(saved.game.mode);
+            setDay(saved.game.day);
+            setFast(saved.game.fast);
+            navigate("report");
+          }}
+          restart={() => {
+            const initial = {
+              ...saved.initial,
+              endless: !!saved.game.endless,
+              seed: Math.floor(Math.random() * 4294967296),
+            };
+            save({ ...saved, initial, game: initial });
+            nextRound(round + 1);
+          }}
+        />
       ) : error ? (
         <p>
-          Couldn’t load city data.{" "}
-          <button onClick={() => location.reload()}>Retry</button>
+          We couldn’t load the saved city data. Try again in a moment.{" "}
+          <button
+            onClick={() => {
+              fail(false);
+              reload(attempt + 1);
+            }}
+          >
+            Retry
+          </button>
         </p>
       ) : status ? (
         <section className="loading">
@@ -572,32 +715,39 @@ function App() {
             <ArrowLeft />
             Back to search
           </button>
-          <h2>{first.status ? s.name : b.name}</h2>
-          <p role="status">
-            {status === "error"
-              ? "Overture data could not load. Check your connection or retry."
-              : status === "wide"
-                ? "Area too wide at this latitude. Try walking."
-                : status === "empty"
-                  ? "No mapped places in these tiles. Try another location."
-                  : "Loading Overture Places · " + status}
-          </p>
-          {status === "error" && (
-            <button className="lime" onClick={() => tryAgain(retry + 1)}>
-              Retry
-            </button>
+          <h2>
+            {context.name} · {context.city}
+          </h2>
+          {controls}
+          <div className="pendingMap">
+            <MapView
+              s={context}
+              a={partial}
+              onPick={(lat, lon) =>
+                (firstIssue ? pick : pickB)({
+                  lat,
+                  lon,
+                  name: "Map pin",
+                  city: "Custom location",
+                })
+              }
+            />
+          </div>
+          <p role="status">{issue || "Loading nearby places · " + status}</p>
+          {issue && status !== "wide" && status !== "empty" && (
+            <>
+              <p>
+                {partial.nearby.length
+                  ? "Showing only the places we could load. "
+                  : ""}
+                We need the full area to calculate a score.
+              </p>
+              <button className="lime" onClick={() => tryAgain(retry + 1)}>
+                Retry place data
+              </button>
+            </>
           )}
-          {mode !== 0 && (
-            <button
-              className="line"
-              onClick={() => {
-                setMode(0);
-                select(-1);
-              }}
-            >
-              Use 15 min walk
-            </button>
-          )}
+          <p>Tap the map to move your pin.</p>
         </section>
       ) : !data.length ? (
         <p>Loading city data…</p>
@@ -616,11 +766,17 @@ function App() {
               </h2>
             )}
             {!compare && (
-              <button className="line" onClick={() => navigate("compare")}>
-                <ArrowLeftRight /> Compare
-              </button>
+              <>
+                <button className="lime playRun" onClick={play}>
+                  <Play size={19} />
+                  {sameRun && active ? "Resume simulation" : "Play simulation"}
+                </button>
+                <button className="line" onClick={() => navigate("compare")}>
+                  <ArrowLeftRight /> Compare
+                </button>
+              </>
             )}
-            <button className="lime" onClick={share}>
+            <button className={compare ? "lime" : "line"} onClick={share}>
               {copied ? <Check /> : <Share2 />}
               {copied ? "Copied" : "Share"}
             </button>
@@ -649,7 +805,7 @@ function App() {
                             {choices.map((v, j) => (
                               <option
                                 key={j}
-                                disabled={v === (i ? s : b)}
+                                disabled={samePin(v, i ? s : b)}
                                 value={j}
                               >
                                 {v.name} · {v.city}
@@ -697,11 +853,13 @@ function App() {
               <h3>
                 <Flag />
                 {a.score === other.score
-                  ? "Dead heat"
+                  ? "Both locations scored " + a.score + "/100"
                   : (a.score > other.score ? s : b).name +
                     " leads by " +
                     Math.abs(a.score - other.score) +
-                    " points"}
+                    (Math.abs(a.score - other.score) === 1
+                      ? " point"
+                      : " points")}
               </h3>
             </section>
           ) : (
@@ -720,15 +878,24 @@ function App() {
                   </strong>
                 </div>
                 <p>
-                  {categories[best]} is your strongest category. Your weak spot
-                  is {categories[lowest].toLowerCase()}.
+                  {best === lowest ? (
+                    "All categories scored equally."
+                  ) : (
+                    <>
+                      Highest score · {categories[best]}
+                      <br />
+                      Lowest score · {categories[lowest]}
+                    </>
+                  )}
                 </p>
                 {a.car && (
                   <div className="fuel">
                     <b>Without a car · {a.walk}/100</b>
                     <br />
-                    {a.groups[5].length} mapped fuel listings ·{" "}
-                    {a.score - a.walk} points depend on driving.
+                    {a.groups[5].length} mapped fuel{" "}
+                    {a.groups[5].length === 1 ? "stop" : "stops"} · Driving adds{" "}
+                    {a.score - a.walk}{" "}
+                    {a.score - a.walk === 1 ? "point" : "points"}.
                   </div>
                 )}
                 <small className="break">Score breakdown</small>
@@ -797,6 +964,64 @@ function App() {
         </button>
         <span>Fictional survival simulation</span>
       </footer>
+      {choosingRun && saved && (
+        <dialog
+          className="runChoice"
+          aria-labelledby="runChoiceTitle"
+          ref={(el) => {
+            if (el && !el.open) el.showModal();
+          }}
+          onCancel={() => chooseRun(false)}
+        >
+          <h2 id="runChoiceTitle">Start a new run?</h2>
+          <p>
+            Starting a new run at <strong>{s.name}</strong> with the{" "}
+            {modes[mode]} setting will replace your saved run.
+          </p>
+          <div className="savedRun">
+            <small>Saved run · Night {saved.game.night}</small>
+            <strong>{saved.origin.name}</strong>
+            <span>
+              {modes[saved.game.mode]} · {saved.game.health} HP ·{" "}
+              {saved.game.endless ? "Endless" : "Seven nights"}
+            </span>
+          </div>
+          <button className="lime" onClick={startNew}>
+            <Play size={18} />
+            Start new run
+          </button>
+          <button className="line" onClick={resume}>
+            Resume saved run
+          </button>
+          <button onClick={() => chooseRun(false)}>Cancel</button>
+        </dialog>
+      )}
+      {manualCopy && (
+        <dialog
+          className="runChoice"
+          aria-label="Share result"
+          onCancel={() => setManualCopy("")}
+          ref={(el) => {
+            if (el && !el.open) el.showModal();
+          }}
+        >
+          <h2>Share result</h2>
+          <p>
+            Automatic copying is unavailable. Select and copy your result below.
+          </p>
+          <textarea
+            aria-label="Result to copy"
+            readOnly
+            rows={6}
+            value={manualCopy}
+            onFocus={(e) => e.currentTarget.select()}
+            style={{ width: "100%", fontSize: 16 }}
+          />
+          <button className="line" onClick={() => setManualCopy("")}>
+            Close
+          </button>
+        </dialog>
+      )}
       {help && (
         <dialog
           open
@@ -813,10 +1038,10 @@ function App() {
           <p>
             Enter an address with city and postal code, then select a match.
             Search a city worldwide, paste latitude and longitude, or choose a
-            mapped resource business in San Francisco or Charlotte. Tap the map
-            to rescore another point. Recent locations appear in Compare. Select
-            a score row to isolate its markers. Zoom in to separate nearby
-            places. Compare two areas under the same conditions.
+            mapped business around San Francisco, Charlotte or Thousand Oaks.
+            Tap the map to rescore another point. Recent locations appear in
+            Compare. Select a score row to isolate its markers. Zoom in to
+            separate nearby places. Compare two areas under the same conditions.
           </p>
           <p>
             Find the best score nearby checks unique coordinates of named
@@ -844,10 +1069,19 @@ function App() {
             10 / 40 / 16% and increases density risk.
           </p>
           <p>
-            Advance the day to deplete fictional supplies. Fuel depletes
-            fastest. A fuel score of 60 unlocks 60% of the difference between a
-            15-minute walk and full driving access. No real fuel levels or
-            safety conditions are known.
+            Start day sets how far into the outbreak you begin. Choose seven
+            nights or endless mode before your first turn. Later starts reduce
+            fictional supplies. Fuel depletes fastest. A fuel score of 60
+            unlocks 60% of the difference between a 15-minute walk and full
+            driving access. No real fuel levels or safety conditions are known.
+          </p>
+          <p>
+            Choose Play simulation on a report. In endless mode, Scout nearby
+            works once per camp. All discovered stops stay available under Move
+            camp. Nearby places become camps with fictional supplies. Moving
+            takes a turn and reduces the buildup of infected. This tab saves one
+            run, including the starting coordinates, when browser storage is
+            available.
           </p>
           <p>
             Preset report links include the selected neighborhoods and settings.

@@ -2,6 +2,7 @@ import React, { useEffect, useState } from "react";
 import { ArrowLeftRight, ChevronDown, Flag, Radar } from "lucide-react";
 import { categories, ranges, type Site, type Place } from "./model.ts";
 import { type Ranking } from "./relocation.ts";
+import { message as placeMessage } from "./placeSource.ts";
 import { useCoverage } from "./coverage.ts";
 import { MapView } from "./map.tsx";
 import { analyze } from "./model.ts";
@@ -39,7 +40,7 @@ export function Nearby({
     (ranges[mode] * Math.cos((s.lat * Math.PI) / 180)) /
       Math.cos(((Math.abs(s.lat) + radius / 69) * Math.PI) / 180);
   const { rows, status } = useCoverage(s, outer, data, run > 0, run, true);
-  const blocked = ["error", "empty", "wide"].includes(status) || failed;
+  const blocked = !!placeMessage(status) || failed;
   const busy = !!run && !blocked && !result;
   useEffect(() => {
     if (!run || status) return;
@@ -130,11 +131,12 @@ export function Nearby({
                 "Search around your pin using the current travel mode, outbreak and day."
               ) : blocked ? (
                 status === "wide" ? (
-                  "Too much map data. Try a smaller radius or walking."
+                  "This area is too large to search. Reduce the radius or switch to walking."
                 ) : status === "empty" ? (
-                  "No map coverage here. Try a different starting point."
+                  "Our map data shows no places in this area. Try another starting point."
                 ) : (
-                  "Search interrupted. Retry or reduce the radius."
+                  placeMessage(status) ||
+                  "We couldn’t finish the search. Try again or reduce the radius."
                 )
               ) : busy ? (
                 status ? (
@@ -143,11 +145,13 @@ export function Nearby({
                   "Scoring nearby locations…"
                 )
               ) : !best ? (
-                "No named resource locations found. Widen the radius."
+                "Our data shows no named supply stops in this area. Try another pin or a wider radius."
               ) : gain <= 0 ? (
-                "Stay put. None of the " +
+                "We checked " +
                 result!.count +
-                " nearby spots beat your " +
+                (result!.count === 1
+                  ? " nearby spot. It didn’t score above "
+                  : " nearby spots. None scored above ") +
                 a.score +
                 "/100."
               ) : (

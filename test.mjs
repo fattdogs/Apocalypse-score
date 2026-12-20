@@ -59,7 +59,7 @@ await assert.rejects(
       err({ code: 1 });
     },
   }),
-  /denied/,
+  /Location access is off.*enter an address/,
 );
 assert.equal(denied, 1);
 console.log(
@@ -222,3 +222,259 @@ assert.equal(
   0,
 );
 console.log("Passed county parsing checks");
+
+import { advance, startRun, outcome } from "./survival.ts";
+const mission = analyze(sites[0], data, 0, 1, false);
+const fresh = startRun(sites[0], mission, 0, 1, false);
+assert.ok(fresh.camps.length > 1 && fresh.camps.length <= 7);
+assert.equal(fresh.camps[1].kind, 0);
+assert.ok(mission.nearby.some(({ p }) => p[2] === fresh.camps[1].name));
+assert.equal(advance(fresh, "heal"), fresh);
+assert.equal(advance(fresh, 0), fresh);
+const looted = advance(fresh, "scavenge");
+assert.ok(fresh.camps[0].food > 0);
+assert.equal(looted.camps[0].food, 0);
+assert.equal(advance(looted, "scavenge"), looted);
+const fortified = advance(looted, "fortify");
+const back = advance(advance(fortified, 1), 0);
+assert.equal(back.streak, 1);
+assert.equal(back.camps[0].food, 0);
+assert.equal(back.camps[0].cover, fortified.camps[0].cover);
+const win = [
+  "scavenge",
+  "fortify",
+  "fortify",
+  "heal",
+  1,
+  "scavenge",
+  "fortify",
+].reduce(advance, fresh);
+assert.equal(outcome(win), "won");
+assert.equal(advance(win, 1), win);
+const lost = Array(7).fill("wait").reduce(advance, fresh);
+assert.equal(outcome(lost), "lost");
+assert.equal(advance(lost, "heal"), lost);
+const lateRun = startRun(
+  sites[0],
+  analyze(sites[0], data, 0, 20, true),
+  0,
+  20,
+  true,
+);
+assert.ok(lateRun.camps[1].food < fresh.camps[1].food);
+assert.ok(lateRun.camps[0].danger > fresh.camps[0].danger);
+const emptyRun = startRun(
+  sites[0],
+  analyze(sites[0], [], 0, 1, false),
+  0,
+  1,
+  false,
+);
+assert.equal(emptyRun.camps.length, 1);
+assert.equal(advance(emptyRun, 1), emptyRun);
+console.log("Survival, camp persistence, victory and defeat passed");
+
+// Classic should allow an early supply run without requiring a medkit.
+const supplyRun = [
+  "scavenge",
+  "fortify",
+  "fortify",
+  1,
+  "scavenge",
+  "fortify",
+  "fortify",
+].reduce(advance, fresh);
+assert.equal(outcome(supplyRun), "won");
+assert.equal(supplyRun.food, 4);
+assert.equal(supplyRun.kits, 1);
+const holdout = [
+  "scavenge",
+  "fortify",
+  "fortify",
+  "wait",
+  "heal",
+  "wait",
+  "wait",
+].reduce(advance, fresh);
+assert.equal(outcome(holdout), "won");
+assert.equal(holdout.food, 0);
+assert.equal(holdout.moves, 0);
+assert.equal(holdout.night, 8);
+
+import { encounter, findAt, scout, pins } from "./survival.ts";
+const withOffer = { ...looted, seed: 10 };
+assert.ok(encounter(withOffer));
+assert.deepEqual(
+  encounter(withOffer),
+  encounter(JSON.parse(JSON.stringify(withOffer))),
+);
+assert.equal(encounter(fresh), null);
+assert.deepEqual(
+  advance(withOffer, "wait", true),
+  advance(withOffer, "wait", true),
+);
+assert.notDeepEqual(
+  advance(withOffer, "wait", true),
+  advance(withOffer, "wait"),
+);
+assert.equal(
+  new Set(
+    Array.from(
+      { length: 200 },
+      (_, seed) => encounter({ ...withOffer, seed })?.title,
+    ),
+  ).size,
+  5,
+);
+for (const kind of [0, 1, 2, 4, 5]) {
+  const at = fresh.camps.findIndex((c) => c.kind === kind);
+  const arrival = advance(fresh, at);
+  const bonus = findAt(arrival.camps[at]);
+  assert.ok(bonus);
+  const taken = advance(arrival, "scavenge");
+  assert.equal(findAt(taken.camps[at]), null);
+  assert.equal(
+    taken.food,
+    arrival.food + arrival.camps[at].food + bonus.food - 1,
+  );
+  assert.equal(
+    taken.camps[at].cover,
+    Math.min(12, arrival.camps[at].cover + bonus.cover),
+  );
+}
+assert.equal(scout(win, data), win);
+const ongoing = { ...win, endless: true };
+assert.equal(outcome(ongoing), "playing");
+const expanded = scout(ongoing, data);
+assert.ok(expanded.scanned > 0);
+assert.equal(expanded.night, 8);
+assert.ok(expanded.camps.length > 7);
+assert.ok(pins(expanded).includes(ongoing.at));
+const farther = advance(expanded, ongoing.camps.length);
+assert.equal(farther.night, 9);
+const nextArea = scout(farther, data);
+assert.equal(nextArea.camps[1].food, 0);
+assert.equal(nextArea.camps[1].cover, win.camps[1].cover);
+assert.equal(
+  new Set(nextArea.camps.map((c) => [c.lat, c.lon].join(","))).size,
+  nextArea.camps.length,
+);
+assert.equal(scout({ ...emptyRun, endless: true }, []).scanned, 0);
+console.log("Passed seeded encounters, place bonuses, and endless scouting");
+
+import { source, message } from "./placeSource.ts";
+import { insideLocal } from "./coverage.ts";
+for (const [mock, code] of [
+  [async () => new Response(null, { status: 404 }), "http-404"],
+  [async () => new Response(null, { status: 503 }), "http-503"],
+  [async () => new Response(null, { status: 429 }), "http-429"],
+  [async () => new Response("bad"), "format"],
+  [async () => new Response("short", { status: 206 }), "format"],
+  [
+    async () => {
+      throw new DOMException("Timeout", "TimeoutError");
+    },
+    "timeout",
+  ],
+  [
+    async () => {
+      throw new TypeError("Failed to fetch");
+    },
+    "network",
+  ],
+]) {
+  await assert.rejects(
+    source("test", mock).getBytes(0, 127),
+    (err) =>
+      err.message === code &&
+      !!message(code) &&
+      message(code) !== message("empty"),
+  );
+}
+assert.equal(
+  (
+    await source(
+      "test",
+      async () => new Response("ABC", { status: 206 }),
+    ).getBytes(0, 3)
+  ).data.byteLength,
+  3,
+);
+assert.ok(insideLocal(sites[3], 4.5));
+const thousand = {
+  name: "Thousand Oaks",
+  city: "CA",
+  lat: 34.17056,
+  lon: -118.83759,
+};
+assert.ok(insideLocal(thousand, 4.5));
+assert.ok(
+  analyze(
+    thousand,
+    JSON.parse(fs.readFileSync("public/toaks.json")),
+    0,
+    1,
+    false,
+  ).nearby.length,
+);
+assert.ok(analyze(sites[3], data, 4, 1, false).nearby.length > 1000);
+console.log("Passed coverage failures, Thousand Oaks and Castro drive checks");
+
+import { canScout, restoreScouting } from "./survival.ts";
+const unlimited = { ...fresh, endless: true };
+const firstScan = scout(unlimited, data);
+assert.equal(canScout(firstScan), false);
+assert.equal(scout(firstScan, data), firstScan);
+assert.ok(firstScan.scanned > 0 && firstScan.scanned <= 6);
+assert.equal(firstScan.night, unlimited.night);
+assert.equal(canScout(advance(firstScan, "wait")), false);
+const cleaned = advance(firstScan, "scavenge");
+const relocated = advance(cleaned, unlimited.camps.length);
+assert.ok(canScout(relocated));
+const secondScan = scout(relocated, data);
+assert.ok(secondScan.scanned > 0);
+for (const i of pins(firstScan)) {
+  assert.ok(pins(secondScan).includes(i));
+  if (i !== secondScan.at) assert.equal(advance(secondScan, i).at, i);
+}
+const returned = advance(JSON.parse(JSON.stringify(secondScan)), 0);
+assert.equal(returned.camps[0].food, 0);
+assert.equal(scout(returned, data), returned);
+const legacy = restoreScouting({
+  ...secondScan,
+  scouted: undefined,
+  visible: [secondScan.at, 0],
+});
+assert.equal(canScout(legacy), false);
+assert.equal(pins(legacy).length, secondScan.camps.length);
+const barren = scout({ ...emptyRun, endless: true }, []);
+assert.equal(scout(barren, data), barren);
+console.log(
+  "Passed repeat scouting, persistent destinations, old saves and return trips",
+);
+
+import { coordinateSearch, samePin } from "./location.ts";
+assert.ok(samePin(coordinateSearch("+37.7599, -122.4148"), sites[0]));
+assert.equal(coordinateSearch("91360"), null);
+assert.equal(coordinateSearch("123 Main St"), null);
+assert.match(coordinateSearch("91.55, -122.42"), /latitudes/);
+assert.match(coordinateSearch("35.0, -"), /comma/);
+assert.match(coordinateSearch("35.0, 180"), /longitudes/);
+
+for (const health of [65, 90, 99, 100]) {
+  const seenOffers = new Set();
+  for (let seed = 0; seed < 256; seed++) {
+    const game = { ...looted, health, seed };
+    const offer = encounter(game);
+    assert.ok(offer.hp + health <= 100);
+    assert.ok(!offer.text.includes("{"));
+    if (offer.hp > 0) {
+      assert.ok(offer.text.includes(offer.hp + " HP"));
+      const result = advance(game, "wait", true);
+      assert.ok(result.log[0].includes(offer.text));
+      seenOffers.add(offer.title);
+    }
+  }
+  assert.equal(seenOffers.size, health === 100 ? 0 : 2);
+}
+console.log("Passed coordinate validation and capped healing offers");

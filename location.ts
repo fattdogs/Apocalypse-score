@@ -311,9 +311,9 @@ export function getLocation(gps: Geolocation): Promise<Site> {
           reject(
             Error(
               e.code === 1
-                ? "Location denied. Allow location in your browser’s site settings and phone permissions, or enter an address."
+                ? "Location access is off. Allow it in your browser and device settings, or enter an address."
                 : e.code === 3
-                  ? "Location timed out. Try again outdoors or enter your address."
+                  ? "We couldn’t get your location in time. Try again or enter an address."
                   : "Location unavailable. Turn on device location or enter your address.",
             ),
           );
@@ -330,3 +330,19 @@ export function getLocation(gps: Geolocation): Promise<Site> {
 }
 export const shareName = (s: Site) =>
   s.privateLocation ? "Private location" : s.name;
+
+// Coordinate-like input stays local, including partial or invalid pairs.
+export function coordinateSearch(input: string): Site | string | null {
+  const q = input.trim();
+  if (!/^[+-]?\d+(?:\.\d*)?\s*,\s*[-+\d.]*$/.test(q) && !/^[+-]?\d+\./.test(q))
+    return null;
+  const match = q.match(/^([+-]?\d+(?:\.\d+)?)\s*,\s*([+-]?\d+(?:\.\d+)?)$/);
+  if (!match)
+    return "Enter latitude and longitude separated by a comma, like 37.76, -122.43.";
+  const lat = Number(match[1]),
+    lon = Number(match[2]);
+  if (Math.abs(lat) > 80 || Math.abs(lon) >= 180)
+    return "This map supports latitudes from −80 to 80 and longitudes greater than −180 and less than 180.";
+  return { lat, lon, name: "Map pin", city: "Custom location" };
+}
+export const samePin = (a: Site, b: Site) => a.lat === b.lat && a.lon === b.lon;

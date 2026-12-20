@@ -1,6 +1,6 @@
 import json,pathlib,collections
 groups=['grocery_store convenience_store supermarket farmers_market','pharmacy hospital urgent_care_clinic emergency_or_urgent_care_facility','hardware_store building_supply_store outdoor_gear sporting_goods_store tool_store','', 'hotel motel community_center hostel','gas_station fueling_station']
-for tag in ['sf','clt']:
+for tag in ['sf','clt','toaks']:
     rows=json.load(open('.cache/'+tag+'.json'))
     results=set()
     for lat,lon,name,_,addr,tax in rows:

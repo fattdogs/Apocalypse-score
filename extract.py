@@ -37,7 +37,7 @@ def tile(t):
     return result
 if __name__=='__main__':
     reader.header()
-    for name,box in [('sf',(-122.52,37.70,-122.36,37.815)),('clt',(-81.11,35.155,-80.76,35.36))]:
+    for name,box in [('toaks',(-119.0,34.08,-118.71,34.31)),('sf',(-122.53,37.69,-122.32,37.88)),('clt',(-81.11,35.155,-80.76,35.36))]:
         with concurrent.futures.ThreadPoolExecutor(10) as pool:
             rows=sum(pool.map(tile,m.tiles(*box,zooms=14)),[])
         pathlib.Path('.cache/'+name+'.json').write_text(json.dumps(rows))
