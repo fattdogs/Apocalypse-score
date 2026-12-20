@@ -75,7 +75,7 @@ function readRun(): Saved | null {
 }
 function App() {
   const [saved, save] = useState<Saved | null>(readRun);
-  const [choosingRun, chooseRun] = useState(false);
+  const [choosingRun, chooseRun] = useState<false | "new" | "delete">(false);
   const [round, nextRound] = useState(0);
   useEffect(() => {
     if (!saved) return;
@@ -282,7 +282,7 @@ function App() {
       cancelLookup();
       chooseRun(false);
       setManualCopy("");
-      show(entry.view);
+      show(entry.view === "game" && !readRun() ? "home" : entry.view);
       pick(entry.s);
       pickB(entry.b);
       setMode(entry.mode);
@@ -466,13 +466,17 @@ function App() {
     saved.game.fast === fast &&
     saved.game.day === day;
   const active = saved && outcome(saved.game) === "playing";
-  function resume() {
+  function resume(fresh = false) {
     if (!saved) return;
     pick(
       sites.find(
         (t) => t.lat === saved.origin.lat && t.lon === saved.origin.lon,
       ) ?? saved.origin,
     );
+    if (fresh) {
+      const initial = { ...saved.initial, seed: Math.floor(Math.random() * 4294967296) };
+      save({ ...saved, game: initial, initial });
+    }
     setMode(saved.game.mode);
     setFast(saved.game.fast);
     setDay(saved.game.day);
@@ -480,7 +484,7 @@ function App() {
   }
   function play() {
     if (sameRun && active) return resume();
-    if (active) return chooseRun(true);
+    if (active) return chooseRun("new");
     startNew();
   }
   function startNew() {
@@ -639,19 +643,31 @@ function App() {
                 <LocateFixed />{" "}
                 {busy === "Locating…" ? busy : "Use my location"}
               </button>
-              <button
-                onClick={() =>
-                  go(sites[Math.floor(Math.random() * sites.length)])
-                }
+              <button disabled={!world.length}
+                onClick={() => {
+                  // GeoNames is sorted by population. Skip the last pin.
+                  const pool = world.slice(0, 1000).filter(t => !samePin(t, s));
+                  if (pool.length) go(pool[Math.floor(Math.random() * pool.length)]);
+                }}
               >
                 <Shuffle /> Surprise me
               </button>
             </div>
-            {active && (
-              <button className="resumeRun" onClick={resume}>
-                <Play size={17} />
-                Resume Dead Zone · Night {saved.game.night}
-              </button>
+            {saved && (
+              <div className="saveActions">
+                {active && (
+                  <button className="resumeRun" onClick={() => resume()}>
+                    <Play size={17} />
+                    Resume Dead Zone · Night {saved.game.night}
+                  </button>
+                )}
+                <button className="homeNew" onClick={() => chooseRun("new")}>
+                  New simulation
+                </button>
+                <button className="deleteRun" onClick={() => chooseRun("delete")}>
+                  Delete simulation
+                </button>
+              </div>
             )}
             <small role="status">
               {open && searchMessage
@@ -678,6 +694,7 @@ function App() {
         <Simulation
           key={round}
           game={saved.game}
+          world={world}
           data={data}
           update={(game) => save({ ...saved, game })}
           exit={() => {
@@ -771,6 +788,11 @@ function App() {
                   <Play size={19} />
                   {sameRun && active ? "Resume simulation" : "Play simulation"}
                 </button>
+                {sameRun && active && (
+                  <button className="line newRun" onClick={() => chooseRun("new")}>
+                    New simulation
+                  </button>
+                )}
                 <button className="line" onClick={() => navigate("compare")}>
                   <ArrowLeftRight /> Compare
                 </button>
@@ -973,11 +995,16 @@ function App() {
           }}
           onCancel={() => chooseRun(false)}
         >
-          <h2 id="runChoiceTitle">Start a new run?</h2>
+          <h2 id="runChoiceTitle">
+            {choosingRun === "delete" ? "Delete simulation?" : "Start a new run?"}
+          </h2>
+          {choosingRun === "delete" ? (
+            <p>This will erase your saved simulation from this tab. You can’t undo this.</p>
+          ) : (
           <p>
-            Starting a new run at <strong>{s.name}</strong> with the{" "}
-            {modes[mode]} setting will replace your saved run.
-          </p>
+            Starting a new run at <strong>{home ? saved.origin.name : s.name}</strong>{" "}
+            with the {modes[home ? saved.game.mode : mode]} setting will replace your saved run.
+          </p>)}
           <div className="savedRun">
             <small>Saved run · Night {saved.game.night}</small>
             <strong>{saved.origin.name}</strong>
@@ -986,13 +1013,29 @@ function App() {
               {saved.game.endless ? "Endless" : "Seven nights"}
             </span>
           </div>
-          <button className="lime" onClick={startNew}>
+          {choosingRun === "delete" ? (
+            <button className="line deleteRun" onClick={() => {
+              try {
+                sessionStorage.removeItem(saveKey);
+              } catch {
+                notify("Couldn’t clear the saved run. Check browser storage settings.");
+                chooseRun(false);
+                return;
+              }
+              save(null);
+              chooseRun(false);
+            }}>Delete saved run</button>
+          ) : <>
+          <button className="lime" onClick={() => home ? resume(true) : startNew()}>
             <Play size={18} />
             Start new run
           </button>
-          <button className="line" onClick={resume}>
-            Resume saved run
-          </button>
+          {active && (
+            <button className="line" onClick={() => resume()}>
+              Resume saved run
+            </button>
+          )}
+          </>}
           <button onClick={() => chooseRun(false)}>Cancel</button>
         </dialog>
       )}
@@ -1079,7 +1122,9 @@ function App() {
             Choose Play simulation on a report. In endless mode, Scout nearby
             works once per camp. All discovered stops stay available under Move
             camp. Nearby places become camps with fictional supplies. Moving
-            takes a turn and reduces the buildup of infected. This tab saves one
+            takes a turn and clears the buildup of infected. In Endless, ride a bike
+            or spend fuel to explore farther. Build six cover to lay low once
+            per camp and heal without a kit. This tab saves one
             run, including the starting coordinates, when browser storage is
             available.
           </p>

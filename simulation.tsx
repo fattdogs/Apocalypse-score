@@ -3,6 +3,7 @@ import L from "leaflet";
 import { Streets } from "./streets.ts";
 import {
   HeartPulse,
+  Fuel,
   Package,
   Cross,
   Shield,
@@ -17,6 +18,10 @@ import {
 } from "lucide-react";
 import {
   advance,
+  stocked,
+  canRest,
+  tripOptions,
+  type Vehicle,
   encounter,
   canScout,
   findAt,
@@ -34,7 +39,7 @@ import {
 } from "./survival.ts";
 import { message as placeMessage } from "./placeSource.ts";
 import { useCoverage } from "./coverage.ts";
-import { modes, ranges, type Place } from "./model.ts";
+import { dist, modes, ranges, type Site, type Place } from "./model.ts";
 import "./simulation.css";
 
 function Board({
@@ -64,26 +69,28 @@ function Board({
         '<a href="https://openfreemap.org/">OpenFreeMap</a> · <a href="https://openmaptiles.org/">OpenMapTiles</a> · <a href="https://openstreetmap.org/copyright">© OpenStreetMap</a>',
     }).addTo(map);
     L.control.zoom({ position: "topright" }).addTo(map);
+    return () => {
+      map.remove();
+      mapRef.current = null;
+    };
+  }, []);
+  useEffect(() => {
+    const map = mapRef.current!;
+    const xy = (i: number): L.LatLngTuple => [g.camps[i].lat, g.camps[i].lon];
+    // Keep distant discoveries accessible without shrinking the current area.
+    const focus = pins(g).filter(
+      i => !g.endless || i === pin || i === g.at || travel(g, i).miles <= 1.5,
+    );
     const fit = () => {
       map.invalidateSize();
-      map.fitBounds(
-        pins(g).map((i) => [g.camps[i].lat, g.camps[i].lon] as L.LatLngTuple),
-        { padding: [38, 42], maxZoom: 15, animate: false },
-      );
+      map.fitBounds(focus.map(xy), {
+        padding: [34, 36], maxZoom: 15, animate: false,
+      });
     };
     fit();
     const resize = new ResizeObserver(fit);
     resize.observe(ref.current!);
-    return () => {
-      resize.disconnect();
-      map.remove();
-      mapRef.current = null;
-    };
-  }, [g.camps.length]);
-  useEffect(() => {
-    const map = mapRef.current!;
     const layer = L.layerGroup().addTo(map);
-    const xy = (i: number): L.LatLngTuple => [g.camps[i].lat, g.camps[i].lon];
     if (g.history.length > 1)
       L.polyline(g.history.map(xy), {
         color: "#d1ff69",
@@ -103,7 +110,7 @@ function Board({
           ? "base"
           : i === pin
             ? "dest"
-            : c.food + c.kits
+            : stocked(c)
               ? "full"
               : "bare";
       L.marker(xy(i), {
@@ -119,6 +126,7 @@ function Board({
         .addTo(layer);
     });
     return () => {
+      resize.disconnect();
       layer.remove();
     };
   }, [g, pin, choose]);
@@ -128,32 +136,72 @@ function Board({
 }
 function suggested(g: Run): Action {
   const camp = g.camps[g.at];
-  return camp.food + camp.kits
+  return stocked(camp)
     ? "scavenge"
+    : canRest(camp) && g.health < 90 ? "wait"
     : camp.cover < 12
       ? "fortify"
       : "wait";
 }
+function destinations(origin: Site, world: Site[], range: number) {
+  const distance = (s: Site) => dist(origin, [s.lat, s.lon, "", "", ""]);
+  const cities = world.map(site => ({site, miles: distance(site)}))
+    .filter(({miles}) => miles >= 2 && miles <= range)
+    .sort((a,b) => a.miles - b.miles)
+    .map(({site, miles}) => ({ ...site, name: site.name + " · " + miles.toFixed(1) + " mi" }));
+  const miles = range > 8 ? range - 2 : 6;
+  const bearings = ["N","NE","E","SE","S","SW","W","NW"].map((dir,i) => ({
+    name: dir + " · " + miles + " mi", city: "",
+    lat: origin.lat + miles * Math.cos(i * Math.PI / 4) / 69,
+    lon: origin.lon + miles * Math.sin(i * Math.PI / 4) / (69 * Math.cos(origin.lat * Math.PI / 180)),
+  })).filter(t => Math.abs(t.lat) < 80 && Math.abs(t.lon) < 180);
+  return [...bearings, ...cities];
+}
+
 export function Simulation({
   game: g,
+  world,
   data,
   update,
   exit,
   restart,
 }: {
   game: Run;
+  world: Site[];
   data: Place[];
   update: (v: Run) => void;
   exit: () => void;
   restart: () => void;
 }) {
-  const [pin, choose] = useState(g.at);
+  const [selected, selectPin] = useState(g.at);
+  const [vehicle, ride] = useState<Vehicle>("local");
+  const [region, aim] = useState("");
+  const [retry, retryScan] = useState(0);
   const [confirm, setConfirm] = useState(false);
   const [rules, setRules] = useState(false);
-  const here = g.camps[g.at],
-    dest = g.camps[pin],
-    moving = pin !== g.at,
-    end = outcome(g);
+  const here = g.camps[g.at], end = outcome(g);
+  const fuel = g.fuel ?? 2;
+  const targets = React.useMemo(() => vehicle === "local" ? [] :
+    destinations({...here, city: ""}, world, vehicle === "bike" ? 8 : Math.min(fuel * 12, 36)),
+    [here, world, vehicle, fuel]);
+  const target = targets.find(t => t.lat + "/" + t.lon === region);
+  const area = useCoverage(target ?? {...here, city: ""}, 1.5, data, !!target, retry);
+  const stops = React.useMemo(() => target && !area.status && data.length ?
+    tripOptions(g, target, area.rows, vehicle) : [],
+    [target, area.status, area.rows, g, vehicle, data.length]);
+  // Only the chosen camp becomes part of the saved game.
+  const board = React.useMemo(
+    () => stops.length ? { ...g, camps: [...g.camps, ...stops] } : g,
+    [g, stops],
+  );
+  const pin = !target ? selected : !stops.length ? g.at
+    : Math.max(g.camps.length, Math.min(selected, board.camps.length - 1));
+  const dest = board.camps[pin], moving = pin !== g.at;
+  const route = travel(board, pin, vehicle);
+  const choose = React.useCallback((i: number) => {
+    if (i < g.camps.length) aim("");
+    selectPin(i);
+  }, [g.camps.length]);
   const [picked, setAction] = useState<Action>(suggested(g));
   const act = moving ? pin : picked;
   const [accept, trade] = useState(false);
@@ -163,7 +211,6 @@ export function Simulation({
     100,
     g.health + (accept && offer ? offer.hp : 0),
   );
-  const [retry, retryScan] = useState(0);
   const available = canScout(g);
   const coverage = useCoverage(
     { ...here, city: "" },
@@ -173,13 +220,23 @@ export function Simulation({
     retry,
   );
   const shown = pins(g);
+  const newStop = shown.find(i => i !== g.at && stocked(g.camps[i]) && travel(g, i, vehicle).allowed);
+  const defaultStop = newStop ?? shown.find(i => i !== g.at) ?? g.at;
   function scan() {
     if (!available || coverage.status || !data.length) return;
     const next = scout(g, coverage.rows);
     update(next);
-    if (next.camps.length > g.camps.length) choose(g.camps.length);
+    if (next.camps.length > g.camps.length) {
+      aim("");
+      ride("local");
+      selectPin(g.camps.length);
+    }
   }
-  const preview = advance(g, act, accept);
+  const exploring = pin >= g.camps.length;
+  const candidate = exploring ? {...g, camps: [...g.camps, dest]} : g;
+  const preview = target && !moving ? g :
+    advance(candidate, exploring ? g.camps.length : act, accept, vehicle);
+  const blocked = preview === candidate;
   const change = preview.health - g.health;
   const choices: [Action, string, string, typeof Shield][] = [
     ["scavenge", "Scavenge", supplies(here), Backpack],
@@ -201,13 +258,17 @@ export function Simulation({
         : "No kits",
       Cross,
     ],
-    ["wait", "Hold position", "Skip action", Moon],
+    canRest(here)
+      ? ["wait", "Lay low", "Clear buildup · heal up to 18 HP", Moon]
+      : ["wait", "Hold position", here.rested ? "Rest used" : "6 cover unlocks rest", Moon],
   ];
   function takeTurn() {
-    if (preview === g) return;
+    if (blocked) return;
     trade(false);
     update(preview);
-    choose(preview.at);
+    aim("");
+    ride("local");
+    selectPin(preview.at);
     setAction(suggested(preview));
     setConfirm(false);
     window.scrollTo(0, 0);
@@ -248,7 +309,11 @@ export function Simulation({
           infected. Staying adds {buildup(g.fast)} damage per night. Barricades
           stay at that camp and block up to 12 damage. Moving costs health based
           on distance and travel mode, resets the nightly buildup and takes a
-          full turn. Supplies never refill. Lines show straight-line distances.
+          full turn. With 6 cover you can lay low once per camp to clear
+          buildup and recover up to 18 HP before the attack. Supplies never refill.
+          In Endless you can walk up to 1.5 miles, bike up to 8 miles or drive up to 36 miles.
+          Driving costs one fuel per 12 miles, rounded up. Look for fuel stops
+          and repair shops. Choose a city or compass heading to find new stops. Lines show straight-line distances.
           All stock and danger are fictional. When storage is available, this
           tab remembers one run and its coordinates until you close it or start
           over.
@@ -300,6 +365,7 @@ export function Simulation({
           <button
             aria-pressed={!g.endless}
             onClick={() => {
+              ride("local");
               choose(g.at);
               update({
                 ...g,
@@ -322,13 +388,14 @@ export function Simulation({
           </button>
         </div>
       )}
-      <div className="dzstats">
+      <div className={g.endless ? "dzstats endless" : "dzstats"}>
         {(
           [
             [HeartPulse, "Health", g.health],
             [Package, "Rations", g.food],
             [Cross, "Kits", g.kits],
             [Shield, "Cover", here.cover],
+            ...g.endless ? [[Fuel, "Fuel", fuel] as const] : [],
           ] as const
         ).map(([Icon, label, value]) => (
           <div
@@ -387,10 +454,10 @@ export function Simulation({
           </div>
           <div className="dzlayout">
             <div className="dzfield">
-              <Board game={g} pin={pin} choose={choose} />
+              <Board game={board} pin={pin} choose={choose} />
               <div className="dzlegend">
                 <span>● Current camp</span>
-                <span>● Destination</span>Started day {g.day} · {modes[g.mode]}
+                <span>● Destination</span>Day {g.day} start · {modes[g.mode]} scan
               </div>
             </div>
             <section className="dzplan">
@@ -444,24 +511,56 @@ export function Simulation({
                   </span>
                 </div>
               )}
+              {g.endless && (
+                <div className="dztrip">
+                  <div className="dzswitch" aria-label="Travel mode">
+                    {(["local", "bike", "car"] as const).map(v =>
+                      <button key={v} aria-pressed={vehicle === v}
+                        disabled={v === "car" && !fuel}
+                        onClick={() => {
+                          ride(v);
+                          aim("");
+                          selectPin(selected < g.camps.length ? selected : g.at);
+                        }}>
+                        {v === "local" ? "Walk · 1.5 mi" : v === "bike" ? "Bike · 8 mi" : "Car · " + Math.min(36, fuel * 12) + " mi"}
+                      </button>)}
+                  </div>
+                  {vehicle !== "local" && <>
+                    <label className="dzto">Explore another area
+                      <select value={region} onChange={e => {
+                        aim(e.target.value);
+                        selectPin(g.at);
+                      }}>
+                        <option value="">Choose a city or direction</option>
+                        {targets.map(t => <option key={t.lat + "/" + t.lon} value={t.lat + "/" + t.lon}>{t.name}</option>)}
+                      </select>
+                    </label>
+                    {target && !stops.length && <div role="status">
+                      {placeMessage(area.status) || (area.status || !data.length ?
+                        "Searching for stops…" : "No new stops in reach. Try another direction.")}
+                      {placeMessage(area.status) && <button onClick={() => retryScan(retry + 1)}>Retry</button>}
+                    </div>}
+                  </>}
+                </div>
+              )}
               <div className="dzswitch">
-                <button aria-pressed={!moving} onClick={() => choose(g.at)}>
+                <button aria-pressed={!moving && !target} onClick={() => choose(g.at)}>
                   Stay here
                 </button>
                 <button
-                  aria-pressed={moving}
+                  aria-pressed={moving && !target}
                   disabled={shown.length === 1}
                   onClick={() =>
-                    !moving && choose(shown.find((i) => i !== g.at) ?? g.at)
+                    (!moving || target) && choose(defaultStop)
                   }
                 >
                   Move camp{g.endless ? " (" + (shown.length - 1) + ")" : ""}
                 </button>
               </div>
-              {moving ? (
+              {target && !moving ? <div>Pick another area or choose Stay here.</div> : moving ? (
                 <>
                   <label className="dzto">
-                    {g.endless
+                    {exploring ? "New stops (" + stops.length + ")" : g.endless
                       ? "All destinations (" + (shown.length - 1) + ")"
                       : "Destination"}
                     <select
@@ -469,13 +568,13 @@ export function Simulation({
                       value={pin}
                       onChange={(e) => choose(+e.target.value)}
                     >
-                      {shown.map((i) =>
+                      {(exploring ? stops.map((_,i) => g.camps.length + i) : shown).map((i) =>
                         i === g.at ? null : (
                           <option key={i} value={i}>
-                            {i + 1}. {g.camps[i].name}
+                            {i + 1}. {board.camps[i].name}
                             {g.endless
                               ? " · " +
-                                supplies(g.camps[i]) +
+                                supplies(board.camps[i]) +
                                 (g.scouted?.includes(i)
                                   ? " · Scouted"
                                   : " · Unscouted")
@@ -487,16 +586,16 @@ export function Simulation({
                   </label>
                   <div className="dzmove">
                     <b>
-                      <Footprints size={17} /> {travel(g, pin).miles.toFixed(2)}{" "}
-                      mi · −{travel(g, pin).cost} HP to move
+                      <Footprints size={17} /> {route.miles.toFixed(2)}{" "}
+                      mi · −{route.cost} HP {route.fuel ? " · −" + route.fuel + " fuel" : ""}
                     </b>
                     <p>
                       {campType[dest.kind]} · {supplies(dest)} · {dest.cover}{" "}
                       cover
                     </p>
-                    {!g.endless && g.night === horizon
+                    {!route.allowed ? "Out of range. Choose another travel mode or a closer stop." : !g.endless && g.night === horizon
                       ? "Last night. You won’t have time to scavenge."
-                      : dest.food + dest.kits
+                      : stocked(dest)
                         ? "Scavenge next turn to collect supplies."
                         : "No supplies left here."}{" "}
                     Moving resets the buildup of infected.
@@ -505,12 +604,12 @@ export function Simulation({
               ) : (
                 <>
                   <div className="dzplace">
-                    {g.at + 1}. {here.name}
+                    {g.at + 1}. {here.name} · {campType[here.kind]}
                   </div>
                   {shown.length === 1 && (
                     <p>
                       Our map data shows no other supply stops in range. Try
-                      another starting pin.
+                      a bike or car in Endless.
                     </p>
                   )}
                   <div className="dzactions">
@@ -536,16 +635,17 @@ export function Simulation({
                   Scavenge bonus · {findAt(dest)?.text}
                 </div>
               )}
+              {!blocked && <>
               <div className="dzrisk">
                 Infected −
-                {attack(preview.camps[pin], moving ? 0 : g.streak, g.fast)} HP{" "}
+                {attack(preview.camps[preview.at], preview.streak - 1, g.fast)} HP{" "}
                 {g.food + (accept && offer ? offer.food : 0) === 0 &&
                 !(act === "scavenge" && (here.food || findAt(here)?.food))
                   ? " · Hunger −24 HP"
                   : ""}
-                {!moving && g.streak > 0
+                {preview.streak > 1
                   ? " · Includes buildup of +" +
-                    g.streak * buildup(g.fast) +
+                    (preview.streak - 1) * buildup(g.fast) +
                     " damage"
                   : ""}
               </div>
@@ -555,14 +655,16 @@ export function Simulation({
                   {preview.health} HP ({change > 0 ? "+" : ""}
                   {change}) · {preview.food}{" "}
                   {preview.food === 1 ? "ration" : "rations"}
+                  {g.endless && " · " + (preview.fuel ?? 2) + " fuel"}
                 </b>
               </div>
+              </>}
               <button
                 className="lime dzcommit"
-                disabled={preview === g}
+                disabled={blocked}
                 onClick={takeTurn}
               >
-                {!preview.health
+                {blocked ? "Choose another action" : !preview.health
                   ? "Lose run"
                   : moving
                     ? "Move camp"

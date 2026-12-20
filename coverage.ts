@@ -1,3 +1,4 @@
+import { extraStops } from "./survival.ts";
 import { loadTile, PlaceFailure } from "./placeSource.ts";
 import { VectorTile } from "@mapbox/vector-tile";
 import { PbfReader } from "pbf";
@@ -35,11 +36,12 @@ async function read(x: number, y: number) {
     const cat = categories.findIndex((group) =>
       tags.some((t) => group.includes(t)),
     );
+    const extra = cat < 0 ? extraStops.findIndex(group => tags.some(t => group.includes(t))) : -1;
     const row: Place = [
       +lat.toFixed(5),
       +lon.toFixed(5),
-      cat < 0 ? "" : String(p["@name"] || ""),
-      String(cat),
+      cat < 0 && extra < 0 ? "" : String(p["@name"] || ""),
+      String(extra < 0 ? cat : -2 - extra),
       cat < 0
         ? ""
         : JSON.parse(String(p.addresses || "[]"))?.[0]?.freeform || "",

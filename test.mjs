@@ -225,7 +225,7 @@ console.log("Passed county parsing checks");
 
 import { advance, startRun, outcome } from "./survival.ts";
 const mission = analyze(sites[0], data, 0, 1, false);
-const fresh = startRun(sites[0], mission, 0, 1, false);
+const fresh = startRun(sites[0], mission, 0, 1, false, 14);
 assert.ok(fresh.camps.length > 1 && fresh.camps.length <= 7);
 assert.equal(fresh.camps[1].kind, 0);
 assert.ok(mission.nearby.some(({ p }) => p[2] === fresh.camps[1].name));
@@ -259,7 +259,7 @@ const lateRun = startRun(
   analyze(sites[0], data, 0, 20, true),
   0,
   20,
-  true,
+  true, 14,
 );
 assert.ok(lateRun.camps[1].food < fresh.camps[1].food);
 assert.ok(lateRun.camps[0].danger > fresh.camps[0].danger);
@@ -285,8 +285,8 @@ const supplyRun = [
   "fortify",
 ].reduce(advance, fresh);
 assert.equal(outcome(supplyRun), "won");
-assert.equal(supplyRun.food, 4);
-assert.equal(supplyRun.kits, 1);
+assert.equal(supplyRun.food, fresh.food + fresh.camps[0].food + fresh.camps[1].food + findAt(fresh.camps[1]).food - 7);
+assert.equal(supplyRun.kits, 1 + fresh.camps[1].kits);
 const holdout = [
   "scavenge",
   "fortify",
@@ -478,3 +478,56 @@ for (const health of [65, 90, 99, 100]) {
   assert.equal(seenOffers.size, health === 100 ? 0 : 2);
 }
 console.log("Passed coordinate validation and capped healing offers");
+
+import { travel, tripOptions, canRest, supplies } from "./survival.ts";
+const sheltered = { ...fortified, health: 49, streak: 5, food: 3 };
+assert.ok(canRest(sheltered.camps[0]));
+const rested = advance(sheltered, "wait");
+assert.equal(rested.streak, 1);
+assert.equal(rested.food, 2);
+assert.ok(rested.health > sheltered.health);
+assert.equal(canRest(advance(advance(rested, 1), 0).camps[0]), false);
+assert.equal(advance(rested, "wait").streak, 2);
+
+const road = { ...sites[0], lat: sites[0].lat + 18 / 69 };
+const pump = [road.lat, road.lon, "Remote pump", "5", ""];
+const bikeStop = { ...sites[0], lat: sites[0].lat + 6 / 69 };
+const school = [bikeStop.lat, bikeStop.lon, "School", "-5", ""];
+const options = tripOptions(unlimited, road, [pump, pump], "car");
+assert.equal(options.length, 1);
+assert.equal(tripOptions(unlimited, road, [pump], "bike").length, 0);
+assert.equal(tripOptions(unlimited, bikeStop, [school], "bike")[0].kind, 9);
+const trip = { ...unlimited, camps: [...unlimited.camps, ...options] };
+const stop = unlimited.camps.length;
+assert.equal(advance(trip, stop), trip);
+assert.equal(travel(trip, stop, "car").fuel, 2);
+const short = { ...trip, fuel: 1 };
+assert.equal(advance(short, stop, false, "car"), short);
+const driven = advance({ ...trip, fuel: undefined }, stop, false, "car");
+assert.equal(driven.fuel, 0);
+assert.equal(driven.night, 2);
+assert.equal(driven.at, stop);
+assert.equal(trip.fuel, 2);
+const refilled = advance(driven, "scavenge");
+assert.ok(refilled.fuel > 0);
+assert.equal(advance(refilled, "scavenge"), refilled);
+assert.equal(tripOptions(refilled, road, [pump], "car").length, 0);
+assert.deepEqual(scout(unlimited, data), scout(JSON.parse(JSON.stringify(unlimited)), data));
+
+// A late-game grocery / medical loop should no longer pay the same every time.
+const moscow = { name: "Moscow", city: "RU", lat: 55.75, lon: 37.62 };
+const fixtures = Array.from({length: 40}, (_, i) => [
+  moscow.lat + (i % 8 - 4) / 500, moscow.lon + Math.floor(i / 8) / 500,
+  "Stop " + i, String(i % 2), "",
+]);
+const combos = [new Set(), new Set()];
+for (let seed = 0; seed < 40; seed++) {
+  const run = startRun(moscow, analyze(moscow, fixtures, 0, 1, false), 0, 1, false, seed);
+  const late = scout({...run, endless: true, night: 36, food: 8, kits: 4}, fixtures);
+  for (const c of late.camps.slice(run.camps.length)) {
+    combos[c.kind].add(supplies(c));
+    if (c.kind === 1) assert.ok(c.food < 1 || c.kits < 2);
+  }
+}
+assert.ok(combos.every(set => set.size >= 3));
+console.log("Passed rest, fuel, range, legacy saves and day-36 loot variety");

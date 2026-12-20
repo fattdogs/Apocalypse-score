@@ -452,3 +452,62 @@
 .dzmap .dzpin {
   font-size: 14px;
 }
+
+.saveActions {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 0 20px;
+  margin-bottom: 6px;
+}
+.homeNew { font-size: 15px; min-height: 44px; }
+.deleteRun {
+  font-size: 15px;
+  min-height: 44px;
+  color: #ffae99;
+}
+.dzstats.endless {
+  grid-template-columns: repeat(5, minmax(0, 1fr));
+  gap: 0;
+}
+.dzstats > div + div { border-left: 1px solid var(--rule); }
+.dztrip {
+  border: 1px solid var(--rule);
+  border-radius: 5px;
+  overflow: hidden;
+}
+.dztrip .dzswitch { border-bottom: 0; }
+.dztrip button { font-size: 16px; }
+.dztrip label, .dztrip [role="status"] { padding: 10px; }
+.dztrip [role="status"] button { color: var(--lime); min-height: 42px; }
+.dzforecast, .dzmove, .dzbrief, .dzlog, .dzend { overflow-wrap: anywhere; }
+.dzforecast b { text-align: right; }
+.dzactions button span { min-width: 0; overflow-wrap: anywhere; }
+.dzto select { text-overflow: ellipsis; }
+.dz .dzfield { overflow: hidden; }
+.dz .dzplan, .dz .dzfield { border-radius: 5px; }
+.dzmap .dzpin { width: auto; }
+@media (max-width: 900px) {
+  .heading .title { flex-basis: 100%; }
+  .heading .line, .heading .lime { justify-content: center; flex: 1 0 auto; }
+  .dzstats > div { gap: 5px; }
+}
+@media (max-width: 760px) {
+  .dzstats > div { font-size: 11px; gap: 0 3px; }
+  .dzstats > div svg { width: 13px; }
+  .heading:has(.newRun) button:not(.backSearch) { flex: 1 1 42%; width: auto; }
+  .dznav { gap: 16px; }
+  .dzforecast { flex-wrap: wrap; gap: 4px; }
+  .dzforecast b { margin-left: auto; }
+}
+@media (max-width: 420px) {
+  .dzstats > div { grid-template-columns: auto; }
+  .dzstats > div svg { display: none; }
+  .dzstats > div span { padding-top: 3px; }
+  .dzactions button { font-size: 15px; }
+  .dztrip button { font-size: 14px; }
+  .dzmast small { font-size: 10px; }
+  .dznav button { font-size: 15px; }
+  .saveActions { gap: 0 12px; }
+  .saveActions button { font-size: 14px; }
+}

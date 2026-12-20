@@ -986,3 +986,21 @@ dialog.runChoice {
 .savedRun span {
   font-size: 15px;
 }
+
+.loading, .heading, .savedRun { overflow-wrap: anywhere; }
+.controls label, .city, .city article { min-width: 0; }
+.controls select, .city select { max-width: 100%; text-overflow: ellipsis; }
+@media (max-width: 720px) {
+  .hero .quick button { min-height: 44px; font-size: 13px; }
+  .quick { margin: 10px 0; }
+  .controls .day { min-width: 100%; }
+  .stage { position: relative; }
+  .heading .line, .heading .lime { min-height: 44px; }
+}
+.total { padding-right: 8px; flex-wrap: wrap; }
+.total strong { font-size: .22em; }
+nav button { flex-shrink: 0; }
+@media (max-width: 380px) {
+  nav { gap: 14px; }
+  nav button { font-size: 14px; }
+}

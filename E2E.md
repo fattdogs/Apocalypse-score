@@ -13,8 +13,11 @@ Start the app with `npm run dev`. Use a new tab for test runs to avoid replacing
 ## Simulation
 
 1. Start in Mission District with classic zombies, day 1 and a 15-minute walk. Choose seven nights.
-2. Scavenge, barricade twice, hold, treat wounds and hold twice. Skip trades. Toggle an offer on and off to check that the preview reverts. Expect victory with 4 HP and no rations.
-3. Continue into Endless. Hold again without a trade. Expect defeat on night eight and a working Play again button.
+2. Scavenge, barricade twice, hold, treat wounds and hold twice. Skip trades. Toggle an offer on and off to check that the preview reverts. Lay low replaces Hold once cover reaches six. Expect victory and no rations.
+3. Continue into Endless. Keep holding without trading. Expect eventual defeat and a working Play again button.
 4. Start Endless and scout. Move to a new stop and scout again. Return to the starting camp and reload the page. Resume the run. Check that both groups of destinations remain selectable and the original camp is still marked as scouted.
 5. Start another location while the run is unfinished. Check Cancel, Resume saved run and Start new run separately.
 6. When a healing trade appears, check that the displayed gain fits under 100 HP. Compare the forecast and field log after accounting for incoming damage.
+7. Exit to the report and choose New simulation at the same pin. Cancel and resume to verify the night is unchanged. Repeat and confirm to start on night one. Return home, delete the test save, reload and verify Resume is gone.
+8. In Endless, preview a bike trip to Daly City from Mission District. Switch to Car and compare health and fuel. Commit once, then check the log, fuel and the ability to scout at the destination. A failed area lookup should cost nothing.
+9. Check the score badge, navigation, map, travel controls, action buttons and dialogs at 320, 390, 430, 720, 768, 1024 and 1440 CSS pixels.
